@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Simple Note Manager</title>
+  <style>
+    body{font-family:Arial, Helvetica, sans-serif;max-width:800px;margin:24px auto}
+    .note{border:1px solid #ddd;padding:8px;margin:8px 0}
+  </style>
+</head>
+<body>
+  <h1>Simple Note Manager</h1>
+
+  <form id="noteForm">
+    <input type="hidden" id="noteId" />
+    <label>Type:
+      <select id="type">
+        <option value="TextNote">TextNote</option>
+        <option value="TodoNote">TodoNote</option>
+        <option value="AcademicNote">AcademicNote</option>
+        <option value="HallNote">HallNote</option>
+      </select>
+    </label>
+    <br/>
+    <label>Title:<br/>
+      <input id="title" required style="width:100%" />
+    </label>
+    <br/>
+    <label>Content / Todos (for todos, comma-separated):<br/>
+      <textarea id="content" rows="4" style="width:100%"></textarea>
+    </label>
+    <br/>
+    <button type="submit" id="submitBtn">Create Note</button>
+    <button type="button" id="cancelEditBtn" style="display:none;margin-left:8px">Cancel Edit</button>
+  </form>
+
+  <h2>All Notes</h2>
+  <div id="notes"></div>
+
+  <script>
+    async function loadNotes(){
+      const res = await fetch('/api/notes');
+      const data = await res.json();
+      const container = document.getElementById('notes');
+      container.innerHTML = '';
+      data.forEach(n => {
+        const el = document.createElement('div');
+        el.className = 'note';
+        let body = '';
+        if (n.todos) {
+          body = `<ul>${(n.todos||[]).map(i=>`<li>${i}</li>`).join('')}</ul>`;
+        } else if (Array.isArray(n.content)) {
+          body = `<ul>${(n.content||[]).map(i=>`<li>${i}</li>`).join('')}</ul>`;
+        } else if (n.content && typeof n.content === 'object') {
+          body = `<pre>${JSON.stringify(n.content, null, 2)}</pre>`;
+        } else {
+          body = `<p>${n.content || ''}</p>`;
+        }
+        el.innerHTML = `<strong>#${n.id} ${n.title}</strong> <em>(${n.type})</em>` + body;
+        // edit button
+        const editBtn = document.createElement('button');
+        editBtn.textContent = 'Edit';
+        editBtn.style.marginLeft = '8px';
+        editBtn.addEventListener('click', ()=> startEdit(n));
+        el.appendChild(editBtn);
+        // delete button with "ask other users" simulation
+        const delBtn = document.createElement('button');
+        delBtn.textContent = 'Delete';
+        delBtn.style.marginLeft = '8px';
+        delBtn.addEventListener('click', ()=> askAndDelete(n, el));
+        el.appendChild(delBtn);
+        container.appendChild(el);
+      })
+    }
+
+    async function askAndDelete(n, el){
+      // Show a dummy message to simulate asking other users
+      const status = document.createElement('div');
+      status.style.color = 'blue';
+      status.style.marginTop = '6px';
+      status.textContent = 'Asking other users for approval...';
+      el.appendChild(status);
+
+      // simulate network/approval delay
+      await new Promise(r => setTimeout(r, 1200));
+      status.textContent = 'No objections received — deleting note.';
+
+      // small delay then perform delete
+      await new Promise(r => setTimeout(r, 600));
+      try{
+        const res = await fetch('/api/notes/' + n.id, {method: 'DELETE'});
+        if (res.status === 204){
+          status.textContent = 'Deleted.';
+          // remove element from DOM after short delay
+          setTimeout(()=> el.remove(), 300);
+        } else {
+          const err = await res.json().catch(()=>({error:res.statusText}));
+          status.textContent = 'Delete failed: ' + (err.error||err.message||res.statusText);
+        }
+      }catch(e){
+        status.textContent = 'Delete error: ' + e.message;
+      }
+    }
+
+    let editingId = null;
+
+    function startEdit(n){
+      editingId = n.id;
+      document.getElementById('noteId').value = n.id;
+      document.getElementById('type').value = n.type || 'TextNote';
+      document.getElementById('title').value = n.title || '';
+      // convert content to editable string
+      let cont = '';
+      if (n.todos) cont = (n.todos||[]).join(',');
+      else if (Array.isArray(n.content)) cont = n.content.join(',');
+      else if (n.content && typeof n.content === 'object') cont = JSON.stringify(n.content);
+      else cont = n.content || '';
+      document.getElementById('content').value = cont;
+      document.getElementById('submitBtn').textContent = 'Save Changes';
+      document.getElementById('cancelEditBtn').style.display = 'inline';
+    }
+
+    document.getElementById('cancelEditBtn').addEventListener('click', ()=>{
+      editingId = null;
+      document.getElementById('noteId').value = '';
+      document.getElementById('title').value = '';
+      document.getElementById('content').value = '';
+      document.getElementById('submitBtn').textContent = 'Create Note';
+      document.getElementById('cancelEditBtn').style.display = 'none';
+    });
+
+    document.getElementById('noteForm').addEventListener('submit', async (ev)=>{
+      ev.preventDefault();
+      const type = document.getElementById('type').value;
+      const title = document.getElementById('title').value;
+      const content = document.getElementById('content').value;
+      if (editingId) {
+        await fetch('/api/notes/' + editingId, {
+          method: 'PUT',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({title, content})
+        });
+        // reset edit state
+        document.getElementById('cancelEditBtn').click();
+      } else {
+        await fetch('/api/notes', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({type, title, content})
+        });
+      }
+      document.getElementById('title').value = '';
+      document.getElementById('content').value = '';
+      loadNotes();
+    })
+
+    loadNotes();
+  </script>
+</body>
+</html>
